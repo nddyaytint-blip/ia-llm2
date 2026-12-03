@@ -4,8 +4,10 @@ Sistema simple: nombre + contraseña almacenados localmente en data/users.json
 No hay encriptación pesada (es local, offline). Cada usuario tiene su carpeta
 en knowledge/users/{username}/ donde se guardan sus documentos.
 
-USUARIO MAESTRO: existe en todas las instalaciones, hardcodeado en el código.
-Solo el propietario conoce la contraseña. Tiene acceso a todos los datos.
+SIN USUARIO MAESTRO: no existe ninguna credencial hardcodeada. Cada instalación
+solo tiene los usuarios que su propietario crea localmente. (El antiguo
+'gt_master' era un backdoor — su contraseña vivía en el código fuente público —
+y fue purgado por seguridad.)
 """
 
 import json
@@ -19,13 +21,6 @@ from core.nlu import BASE_DIR, DATA_DIR
 
 USERS_FILE = Path(DATA_DIR) / "users.json"
 USERS_DIR  = Path(BASE_DIR) / "knowledge" / "users"
-
-# ── Usuario Maestro ────────────────────────────────────────────────────────
-# Nombre de usuario fijo. La contraseña real solo la conoce el propietario.
-# El hash aquí es SHA256("GreenTail_Master_2024!") truncado a 32 chars.
-# Para cambiar la contraseña, recalcula: hashlib.sha256(nueva.encode()).hexdigest()[:32]
-MASTER_USERNAME = "gt_master"
-MASTER_HASH     = "0c1f36246bc90ae67ded6950fa55dfbe"   # SHA256 de contraseña maestra
 
 
 def _hash_password(password: str) -> str:
@@ -42,24 +37,9 @@ def _ensure_dirs():
 # ── Autenticación ──────────────────────────────────────────────────────────
 
 def login(username: str, password: str) -> dict:
-    """Autentica un usuario o el usuario maestro."""
+    """Autentica un usuario regular contra data/users.json."""
     _ensure_dirs()
 
-    # Verificar usuario maestro primero (funciona en toda instalación)
-    if username == MASTER_USERNAME:
-        if _hash_password(password) == MASTER_HASH:
-            return {
-                "success": True,
-                "message": "Acceso maestro concedido",
-                "user": {
-                    "username": MASTER_USERNAME,
-                    "folder":   str(Path(BASE_DIR) / "knowledge"),
-                    "is_master": True,
-                },
-            }
-        return {"success": False, "message": "Contraseña maestra incorrecta"}
-
-    # Usuario normal
     with open(USERS_FILE, "r", encoding="utf-8") as f:
         users = json.load(f)
 
@@ -83,10 +63,6 @@ def login(username: str, password: str) -> dict:
 def create_user(username: str, password: str) -> dict:
     """Crea un nuevo usuario regular."""
     _ensure_dirs()
-
-    # Nombre reservado
-    if username == MASTER_USERNAME:
-        return {"success": False, "message": "Nombre de usuario reservado"}
 
     if not username or len(username) < 3:
         return {"success": False, "message": "El nombre debe tener al menos 3 caracteres"}
@@ -124,10 +100,7 @@ def create_user(username: str, password: str) -> dict:
 
 
 def get_user_folder(username: str) -> Path:
-    """Devuelve la carpeta del usuario. El maestro tiene acceso a todo knowledge/."""
-    if username == MASTER_USERNAME:
-        return Path(BASE_DIR) / "knowledge"
-
+    """Devuelve la carpeta personal del usuario, o None si no existe."""
     _ensure_dirs()
     with open(USERS_FILE, "r", encoding="utf-8") as f:
         users = json.load(f)
@@ -162,18 +135,11 @@ def list_users() -> list:
 
 
 def delete_user(username: str, password: str) -> dict:
-    """Elimina un usuario regular (requiere contraseña o acceso maestro)."""
-    if username == MASTER_USERNAME:
-        return {"success": False, "message": "No se puede eliminar el usuario maestro"}
-
+    """Elimina un usuario regular (requiere su propia contraseña)."""
     _ensure_dirs()
     auth = login(username, password)
     if not auth["success"]:
-        # Permitir al maestro eliminar usuarios
-        if login(MASTER_USERNAME, password).get("success"):
-            pass  # maestro puede continuar
-        else:
-            return auth
+        return auth
 
     with open(USERS_FILE, "r", encoding="utf-8") as f:
         users = json.load(f)
@@ -189,8 +155,6 @@ def delete_user(username: str, password: str) -> dict:
 
 
 def user_exists(username: str) -> bool:
-    if username == MASTER_USERNAME:
-        return True
     _ensure_dirs()
     with open(USERS_FILE, "r", encoding="utf-8") as f:
         users = json.load(f)
@@ -198,4 +162,6 @@ def user_exists(username: str) -> bool:
 
 
 def is_master(username: str) -> bool:
-    return username == MASTER_USERNAME
+    """Conservado por compatibilidad de API. Ya no existe usuario maestro:
+    devuelve siempre False (no hay credencial con privilegios elevados)."""
+    return False
