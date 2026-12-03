@@ -1,4 +1,4 @@
-# IA bilingue local con auto-ajuste
+# IA local con auto-ajuste
 
 IA de consola (español/inglés) que funciona sin conexión a internet:
 
